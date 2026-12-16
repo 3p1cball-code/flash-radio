@@ -1,0 +1,104 @@
+import asyncio
+import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+from radio import CHUNK, Station, Track, news, choose_genre, DEFAULTS
+
+
+def song(value, rev=0):
+    return Track({}, rev, status="bereit", data=bytes([value]) * CHUNK * 3)
+
+
+class Rotation(unittest.IsolatedAsyncioTestCase):
+    async def test_model_and_partial_settings(self):
+        s = Station()
+        s.writer.models = AsyncMock(return_value={"demo/writer": "Writer"})
+        await s.apply({"model":"demo/writer", "variance":74, "length":180, "vocals":"de"})
+        await s.apply({"genre":"Deep House"})
+        self.assertEqual((s.settings["variance"], s.settings["model"], s.settings["length"]), (74, "demo/writer", 180))
+        with self.assertRaises(ValueError):
+            await s.apply({"model":"arbitrary/user-input"})
+        self.assertEqual(s.settings["model"], "demo/writer")
+
+    def test_variation_limits(self):
+        recent = {"Disco", "Tech House", "Ambient"}
+        self.assertEqual(choose_genre(dict(DEFAULTS, variance=0), recent)["name"], DEFAULTS["genre"])
+        self.assertNotIn(choose_genre(dict(DEFAULTS, variance=100), recent)["name"], recent | {DEFAULTS["genre"]})
+
+    def test_speech_preserves_copy_and_german_homographs(self):
+        lines = [news.opening("Uplifting Trance"), "Über Funk aus Washington.", news.signoff("Funk")]
+        spoken = news.spoken(lines, {"Washington": "Woschington"})
+        self.assertIn("Fläsch Njuhs", spoken[0])
+        self.assertEqual(spoken[1], "Über Funk aus Woschington.")
+        self.assertIn("Fank", spoken[2])
+        self.assertIn("Flash News", lines[0])
+
+    async def test_only_aired_news_persists_and_pins_the_announced_song(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "history.json"
+            s = Station()
+            s.history = news.History(path)
+            story = dict(url="https://example.org/a", text="Streik legt Berliner Flughafen lahm", line="Streik am Flughafen.")
+            s.bulletin = song(9)
+            s.bulletin.bulletin = True
+            s.bulletin.meta["stories"] = [story]
+            s.queue = [song(1)]
+            self.assertFalse(path.exists())
+            s.advance()
+            await s.apply({"genre": "Ibiza Sunrise Trance"})
+            s.queue.append(song(2, s.rev))
+            s.advance()
+            self.assertEqual(s.playing.data[0], 1)
+            recent = news.History(path).recent()
+            self.assertTrue(news.known(dict(story, text="Neuer Titel"), recent))
+            self.assertTrue(news.known(dict(story, url="b", text="Berliner Flughafen durch Streik lahmgelegt"), recent))
+            self.assertFalse(news.known(dict(url="c", text="Berliner Schulen öffnen morgen"), recent))
+
+    async def test_crossfade_splices_once_even_with_partial_chunk(self):
+        s = Station()
+        s.queue = [song(1), song(2)]
+        s.advance()
+        s.playing.data += bytes([1])*576
+        s.mix_pair = (s.playing.id, s.queue[0].id)
+        s.mix = bytes([3])*(CHUNK+576)
+        self.assertEqual(b"".join(s.next_chunk() for _ in range(5)),
+                         bytes([1])*2*CHUNK + bytes([3])*(CHUNK+576) + bytes([2])*(2*CHUNK-576))
+
+    async def test_switch_during_playback(self):
+        s = Station()
+        s.queue = [song(1), song(2), song(3)]
+        self.assertEqual(s.next_chunk()[0], 1)
+        await s.apply({"genre": "Ibiza Sunrise Trance"})
+        self.assertEqual([s.next_chunk()[0] for _ in range(3)], [1, 1, 2])
+        s.queue.append(song(4, s.rev))
+        self.assertEqual([s.next_chunk()[0] for _ in range(3)], [2, 2, 4])
+
+    async def test_bulletin_requires_two_tracks_and_waits_for_boundary(self):
+        s = Station()
+        s.on = True
+        s.queue = [song(1), song(2)]
+        s.next_chunk()
+        s.make_news = AsyncMock()
+        s.schedule_news()
+        self.assertIsNone(s.news_task)
+        s.queue.append(song(3))
+        s.schedule_news()
+        s.schedule_news()
+        await s.news_task
+        s.make_news.assert_awaited_once()
+        s.bulletin = song(9)
+        s.bulletin.bulletin = True
+        self.assertEqual([s.next_chunk()[0] for _ in range(3)], [1, 1, 9])
+        s.schedule_news()
+        s.advance()
+        s.queue.append(song(4))
+        s.schedule_news()
+        await asyncio.sleep(0)
+        s.make_news.assert_awaited_once()
+        s.advance()
+        s.queue.append(song(5))
+        s.schedule_news()
+        await s.news_task
+        self.assertEqual(s.make_news.await_count, 2)
