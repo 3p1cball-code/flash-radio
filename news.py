@@ -208,7 +208,8 @@ def signoff(genre):
 
 
 PHONETICS = {
-    "Flash":"Fläsch", "News":"Njuhs", "AI":"Äi Ei", "Slop":"Slopp", "Radio":"Räidio",
+    # eSpeak already says "News" as /njuːz/. "Njuhs" spells out the N first.
+    "Flash":"Fläsch", "AI":"Äi Ei", "Slop":"Slopp", "Radio":"Räidio",
     "Classic":"Klässik", "Uplifting":"Applifting", "Trance":"Tränss", "Sunrise":"Sannrais",
     "Essential":"Issänschl", "Progressive":"Progrässiw", "House":"Haus", "Sessions":"Seschens",
     "Funky":"Fanki", "Filtered":"Filterd", "Electro":"Elektro", "Melodic":"Meloddik",

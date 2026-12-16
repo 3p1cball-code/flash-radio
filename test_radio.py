@@ -54,7 +54,7 @@ class Rotation(unittest.IsolatedAsyncioTestCase):
     def test_speech_preserves_copy_and_german_homographs(self):
         lines = [news.opening("Uplifting Trance"), "Über Funk aus Washington.", news.signoff("Funk")]
         spoken = news.spoken(lines, {"Washington": "Woschington"})
-        self.assertIn("Fläsch Njuhs", spoken[0])
+        self.assertIn("Fläsch News!", spoken[0])
         self.assertEqual(spoken[1], "Über Funk aus Woschington.")
         self.assertIn("Fank", spoken[2])
         self.assertIn("Flash News", lines[0])
