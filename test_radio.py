@@ -55,6 +55,13 @@ class Rotation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((s.settings["tts"], s.rev, len(s.queue)), ("fish", 0, 1))
         s.cancel_news.assert_awaited_once()
 
+    def test_pocket_keeps_most_english(self):
+        lines = [news.opening("Deep Tech"), "Neues aus Washington.", news.signoff("Afrobeat · Soul")]
+        spoken = news.spoken(lines, {"Washington": "Woschington"}, "pocket")
+        self.assertIn("Eh Ei Slopp aus der Ecke Deep Tech kommen jetzt erst mal die Fläsch News!", spoken[0])
+        self.assertEqual(spoken[1], "Neues aus Washington.")
+        self.assertIn("Afro Biet Sohl", spoken[2])
+
     def test_fish_keeps_english_and_gets_tags(self):
         lines = [news.opening("Melodic House"), "Neues aus Washington.", news.signoff("Funk")]
         spoken = news.spoken(lines, {"Washington": "Woschington"}, "fish")

@@ -29,7 +29,7 @@ The last five items are available as separate MP3 and FLAC downloads. Download f
 
 - **Model:** choose a chat model from the connected OpenCode server for songwriting and news. DeepSeek Flash is the default. Listing a model does not guarantee that its provider supports stateless generation or that your account has access.
 - **Advanced:** the language model and the news speech engine sit under *Advanced*:
-  - **Piper** (default) runs on the workstation CPU next to ACE Music.
+  - **Piper** (default) runs on the radio host CPU.
   - **Fish S2 Pro** runs on the workstation GPU through an audio.cpp server (OpenAI-style `/v1/audio/speech`). ACE Music and Fish do not fit into 12 GB together, so the station stops ACE Music before the bulletin, lets Fish speak, restarts the Fish service to release its memory and resumes music production. With two songs in reserve this pause is not audible, but the next song starts later. Fish S2 Pro uses the Fish Audio Research License; check it before any commercial use.
   - **Pocket TTS** runs on the radio host CPU and uses built-in Kyutai voices.
 - **Variation:** 0% stays close to the brief; up to 50% the selected genre stays fixed. Above 50%, the chance of a genre change rises linearly to 100%. Nearby styles give way to a broader mix. Fixed tempo, length and vocal preferences remain separate controls. Shuffle deliberately picks a different genre even at low variation.
@@ -46,12 +46,12 @@ The last five items are available as separate MP3 and FLAC downloads. Download f
 
 Tested with Python 3.13, OpenCode 2.4.1, ACE Music CLI 0.1.2 and Piper 1.9.1 on Linux. You need Python 3.11+, FFmpeg with libmp3lame, SSH and a configured OpenCode server on the host. The audio workstation needs `nvidia-smi`, an installed and initialized `acemusic` CLI with the Flash weights, and passwordless SSH from the host. The reference GPU has 12 GB VRAM. Models, credentials and generated music libraries are not included.
 
-**On the audio workstation**, install the German voices for news:
+**On the radio host**, install the German Piper voices for news (`PIPER_DIR`):
 
 ```sh
 mkdir -p ~/.local/share/flash-news
 cd ~/.local/share/flash-news
-python3.12 -m venv env
+python3.12 -m venv env   # or: uv venv --python 3.12 env
 env/bin/pip install piper-tts==1.9.1
 env/bin/python -m piper.download_voices de_DE-kerstin-medium de_DE-thorsten-high
 ```
@@ -88,6 +88,7 @@ Open [the player](http://127.0.0.1:6868/) or [the stream](http://127.0.0.1:6868/
 | `RADIO_CACHE` | Dedicated disposable directory; **cleared recursively** at startup and shutdown |
 | `RADIO_TTS` | Default speech engine: `piper`, `fish` or `pocket` |
 | `FISH_URL`, `FISH_UNIT`, `FISH_VOICES`, `FISH_VRAM_MB` | `http://127.0.0.1:8090` on the workstation, `audiocpp-fish.service`, `flash-kerstin,demo-thorsten`, `7600` |
+| `PIPER_DIR` | `~/.local/share/flash-news` (contains `env/` and both voice models) |
 | `POCKET_PYTHON`, `POCKET_VOICES` | `~/.local/opt/pocket-tts/bin/python`, `anna,juergen` |
 | `RADIO_JINGLE` | `disco-short`, `orbit`, `disco`, `ticker` or `glow` |
 | `WS_MAC`, `WS_BROADCAST` | Optional Wake-on-LAN |

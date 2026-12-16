@@ -1,10 +1,14 @@
-"""Wird auf der Workstation über SSH ausgeführt. JSON rein, Mono-PCM raus."""
+"""Piper on the station host CPU. JSON lines in, mono PCM (22.05 kHz) out.
+
+Argument: directory with the two voice models.
+"""
 import json
 import sys
 
 from piper_tts import PiperVoice, SynthesisConfig
 
-voices = [PiperVoice.load(f"de_DE-{name}.onnx") for name in ("kerstin-medium", "thorsten-high")]
+base = sys.argv[1] if len(sys.argv) > 1 else "."
+voices = [PiperVoice.load(f"{base}/de_DE-{name}.onnx") for name in ("kerstin-medium", "thorsten-high")]
 lines = json.load(sys.stdin)
 for i, line in enumerate(lines):
     station = i in (0, len(lines)-1)

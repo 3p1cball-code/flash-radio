@@ -41,7 +41,7 @@ const english = new Map(Object.entries({
   "LÄUFT":"LIVE", "Noch nichts gesendet.":"No tracks played yet.", "Dienst nicht erreichbar":"Service unavailable",
   "Das nächste Lied ist noch nicht fertig.":"The next track is not ready yet.",
   "Erweitert":"Advanced", "Sprachmodell · Nachrichten":"Speech model · news",
-  "Piper · Workstation CPU":"Piper · workstation CPU", "Fish S2 Pro · Workstation GPU":"Fish S2 Pro · workstation GPU",
+  "Piper · Sender-CPU":"Piper · station CPU", "Fish S2 Pro · Workstation GPU":"Fish S2 Pro · workstation GPU",
   "Pocket TTS · Sender-CPU":"Pocket TTS · station CPU",
   "Fish S2 Pro tauscht vor jeder Nachrichtensendung ACE Music aus dem Grafikspeicher. Die Musikproduktion pausiert so lange.":
     "Fish S2 Pro swaps ACE Music out of GPU memory for every bulletin. Music production pauses meanwhile.",

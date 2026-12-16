@@ -25,10 +25,11 @@ if THEME not in {"orbit", "disco", "disco-short", "ticker", "glow"}:
     raise ValueError("Unbekanntes RADIO_JINGLE")
 BERLIN = ZoneInfo("Europe/Berlin")
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
-# Speech engines: Piper on the workstation CPU, Fish S2 Pro on the workstation GPU
-# (audio.cpp server, shares VRAM with ACE Music) and Pocket TTS on the station host CPU.
-ENGINES = {"piper": "Piper · Workstation CPU", "fish": "Fish S2 Pro · Workstation GPU",
-           "pocket": "Pocket TTS · Sender-CPU"}
+# Speech engines: Piper and Pocket TTS on the station host CPU, Fish S2 Pro on the
+# workstation GPU (audio.cpp server, shares VRAM with ACE Music).
+ENGINES = {"pocket": "Pocket TTS · Sender-CPU", "piper": "Piper · Sender-CPU",
+           "fish": "Fish S2 Pro · Workstation GPU"}
+PIPER_DIR = os.getenv("PIPER_DIR", str(HOME / ".local/share/flash-news"))
 FISH_URL = os.getenv("FISH_URL", "http://127.0.0.1:8090")
 FISH_VOICES = os.getenv("FISH_VOICES", "flash-kerstin,demo-thorsten").split(",")
 POCKET_PYTHON = os.getenv("POCKET_PYTHON", str(HOME / ".local/opt/pocket-tts/bin/python"))
@@ -240,6 +241,15 @@ PHONETICS = {
 }
 
 
+# Pocket reads most English words correctly; Piper's respellings made 40 of 64 worse
+# (Whisper check, 16.12.2026). Only these helped, "Eh Ei Slopp" in 7 of 8 sentences,
+# "Klässik Applifting" in 4 of 4 (raw 2 of 4). Keep "Trance" raw ("Tränss" became "Trends").
+POCKET_PHONETICS = {
+    "Flash":"Fläsch", "AI":"Eh Ei", "Slop":"Slopp", "Classic":"Klässik", "Uplifting":"Applifting", "Beat":"Biet", "Afrobeat":"Afro Biet",
+    "Chiptune":"Tschipp Tjuhn", "Metal":"Mättl", "Soul":"Sohl", "Synth":"Sinnth", "Downtempo":"Daun Tempo",
+}
+
+
 def spoken(lines, extra, engine="piper"):
     # Only the TTS input changes, never the transcript or the story history.
     if engine == "fish":
@@ -247,12 +257,12 @@ def spoken(lines, extra, engine="piper"):
         return [("[upbeat] " if i in (0, len(lines)-1) else "[professional broadcast tone] ") + line
                 for i, line in enumerate(lines)]
     words = {}
-    if isinstance(extra, dict):
+    if isinstance(extra, dict) and engine == "piper":
         for key, value in extra.items():
             if (isinstance(value, str) and re.fullmatch(r"[a-zA-Z'’-]{2,30}", key)
                     and re.fullmatch(r"[a-zA-ZäöüÄÖÜß -]{1,48}", value)):
                 words[key.casefold()] = value
-    station = {k.casefold(): v for k, v in PHONETICS.items()}
+    station = {k.casefold(): v for k, v in (POCKET_PHONETICS if engine == "pocket" else PHONETICS).items()}
     # „Funk“ im deutschen Nachrichtentext ist nicht die Musikrichtung.
     def convert(line, mapping):
         if not mapping:
@@ -261,7 +271,7 @@ def spoken(lines, extra, engine="piper"):
         return re.sub(r"(?<!\w)(?:" + pattern + r")(?!\w)",
                       lambda m: mapping[m[0].casefold()], line, flags=re.I)
 
-    return [convert(line, station if i in (0, len(lines)-1) else words).replace("Äi Ei-Slopp", "Äi Ei Slopp")
+    return [convert(line, station if i in (0, len(lines)-1) else words).replace("Ei-Slopp", "Ei Slopp")
             for i, line in enumerate(lines)]
 
 
@@ -279,9 +289,8 @@ async def voices(lines, run, ssh, extra, engine):
     """Speech for all lines as one mono WAV, Kerstin and Thorsten alternating."""
     text = spoken(lines, extra, engine)
     if engine == "piper":
-        code = shlex.quote((HERE / "speak.py").read_text())
-        rc, out, err = await run(*ssh, f"cd ~/.local/share/flash-news && env/bin/python -c {code}",
-                                 stdin=json.dumps(text).encode(), timeout=110, binary=True)
+        rc, out, err = await run("nice", "-n", "10", f"{PIPER_DIR}/env/bin/python", "-I", str(HERE / "speak.py"),
+                                 PIPER_DIR, stdin=json.dumps(text).encode(), timeout=110, binary=True)
         out = wav(out, 22050) if not rc else out
     else:
         names = FISH_VOICES if engine == "fish" else POCKET_VOICES
