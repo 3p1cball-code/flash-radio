@@ -34,6 +34,7 @@ The last five items are available as separate MP3 and FLAC downloads. Download f
   - **Pocket TTS** runs on the radio host CPU and uses built-in Kyutai voices.
 - **Variation:** 0% stays close to the brief; up to 50% the selected genre stays fixed. Above 50%, the chance of a genre change rises linearly to 100%. Nearby styles give way to a broader mix. Fixed tempo, length and vocal preferences remain separate controls. Shuffle deliberately picks a different genre even at low variation.
 - **Language:** English and German interface labels are local to each player. Lyrics, when requested, can be English or German; the Berlin news segment is German.
+  The hosts describe the music in German and announce original song titles. Piper and Pocket TTS can use pronunciation hints for entire titles without changing the transcript. Fish reads the originals.
 - **Playback:** changing the program leaves the current track playing. Previously generated tracks stay in reserve until a replacement is ready. Skip and station power are shared; playback and volume are local.
 
 ### On a text desktop

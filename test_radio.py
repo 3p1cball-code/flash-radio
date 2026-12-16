@@ -55,17 +55,35 @@ class Rotation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((s.settings["tts"], s.rev, len(s.queue)), ("fish", 0, 1))
         s.cancel_news.assert_awaited_once()
 
-    def test_pocket_keeps_most_english(self):
-        lines = [news.opening("Deep Tech"), "Neues aus Washington.", news.signoff("Afrobeat · Soul")]
+    async def test_german_revision(self):
+        writer = AsyncMock()
+        writer.ask.side_effect = ['{"Sendung":[{"text":"The Signal mit Deep House"}]}',
+                                  '{"Sendung":[{"text":"The Signal mit tiefem Bass"}]}']
+        result = await news.german_script(writer, "Redaktion", "model", ["The Signal"])
+        self.assertEqual(result["Sendung"][0]["text"], "The Signal mit tiefem Bass")
+        self.assertIn("Deep", writer.ask.call_args.args[0])
+        self.assertNotIn('"The"', writer.ask.call_args.args[0])
+
+    def test_pocket_station_name(self):
+        lines = [news.OPENING, "Neues aus Washington.", news.SIGNOFF]
         spoken = news.spoken(lines, {"Washington": "Woschington"}, "pocket")
-        self.assertIn("Eh Ei Slopp aus der Ecke Deep Tech kommen jetzt erst mal die Fläsch News!", spoken[0])
-        self.assertEqual(spoken[1], "Neues aus Washington.")
-        self.assertIn("Afro Biet Sohl", spoken[2])
+        self.assertIn("Fläsch News!", spoken[0])
+        self.assertEqual(spoken[1], "Neues aus Woschington.")
+        self.assertIn("Eh Ei Slopp", spoken[2])
+
+    def test_title_pronunciation_is_for_speech_only(self):
+        lines = ["Gleich kommt Midnight Signal Tower. Der Bass setzt spät ein."]
+        extra = {"Midnight": "Mitternacht", "Midnight Signal Tower": "Midnait Siggnäl Tauer"}
+        for engine in ("piper", "pocket"):
+            self.assertEqual(news.spoken(lines, extra, engine, ["chat"]),
+                             ["Gleich kommt Midnait Siggnäl Tauer. Der Bass setzt spät ein."])
+        self.assertIn("Midnight Signal Tower", news.spoken(lines, extra, "fish", ["chat"])[0])
+        self.assertIn("Midnight Signal Tower", lines[0])
 
     def test_fish_keeps_english_and_gets_tags(self):
-        lines = [news.opening("Melodic House"), "Neues aus Washington.", news.signoff("Funk")]
+        lines = [news.OPENING, "Neues aus Washington.", news.SIGNOFF]
         spoken = news.spoken(lines, {"Washington": "Woschington"}, "fish")
-        self.assertTrue(spoken[0].startswith("[upbeat] ") and "Flash News" in spoken[0])
+        self.assertEqual(spoken[0], "[upbeat] " + news.OPENING)
         self.assertEqual(spoken[1], "[professional broadcast tone] Neues aus Washington.")
 
     async def test_music_waits_for_fish(self):
@@ -99,12 +117,8 @@ class Rotation(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(s.gpu_lock.locked())
 
     def test_show_turns_and_sounds(self):
-        turns = [dict(who=1, text="Gleich kommt Lumen Cadence mit Synth Bass!", kind="chat", sound="airhorn")]
-        self.assertTrue(news.introduced(turns, "Lumen Cadence"))
-        self.assertFalse(news.introduced(turns, "Velvet Hour Signal"))
-        self.assertEqual(news.signoff("Melodic House", True), "Viel Spaß hier auf Flash Radio! Hundert Prozent AI-Slop. Mit Liebe angerichtet.")
-        spoken = news.spoken(["Über Funk.", "Mit Funk und Synth!"], {}, "piper", ["news", "chat"])
-        self.assertEqual(spoken, ["Über Funk.", "Mit Fank und Sinnth!"])
+        lines = ["Über Funk.", "Mit Funk und Bass im Radio!"]
+        self.assertEqual(news.spoken(lines, {}, "piper", ["news", "chat"]), lines)
         for name in news.SOUNDS:
             self.assertTrue((news.HERE / "hooks" / "sfx" / f"{name}.wav").exists(), name)
         pcm = b"\1\0" * 4
@@ -117,11 +131,10 @@ class Rotation(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(choose_genre(dict(DEFAULTS, variance=100), recent)["name"], recent | {DEFAULTS["genre"]})
 
     def test_speech_preserves_copy_and_german_homographs(self):
-        lines = [news.opening("Uplifting Trance"), "Über Funk aus Washington.", news.signoff("Funk")]
+        lines = [news.OPENING, "Über Funk aus Washington.", news.SIGNOFF]
         spoken = news.spoken(lines, {"Washington": "Woschington"})
         self.assertIn("Fläsch News!", spoken[0])
         self.assertEqual(spoken[1], "Über Funk aus Woschington.")
-        self.assertIn("Fank", spoken[2])
         self.assertIn("Flash News", lines[0])
 
     async def test_only_aired_news_persists_and_pins_the_announced_song(self):

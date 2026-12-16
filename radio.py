@@ -860,9 +860,8 @@ class Station:
                         left = (len(current.data) - self.offset) / BYTES_PER_S
                         voice_at = time.time() + max(0, left - NEWS_FADE) + news.VOICE_MS / 1000
                         t.meta["clock"] = news.clock(voice_at)
-                        outro = news.signoff(upcoming.genre, news.introduced(turns, upcoming.title))
-                        script = [dict(who=0, text=f"{t.meta['clock']} {news.opening(current.genre)}", kind="station", sound=None),
-                                  *turns, dict(who=1 - turns[-1]["who"], text=outro, kind="station", sound=None)]
+                        script = [dict(who=0, text=f"{t.meta['clock']} {news.OPENING}", kind="station", sound=None),
+                                  *turns, dict(who=1 - turns[-1]["who"], text=news.SIGNOFF, kind="station", sound=None)]
                         t.lyrics = "\n\n".join(f"{news.SPEAKERS[x['who']]}: {x['text']}" + (f" [{x['sound']}]" if x["sound"] else "")
                                                 for x in script)
                         await news.render(script, master, run, [*SSH, WS_SSH], pronunciations, engine)
