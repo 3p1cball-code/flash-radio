@@ -69,6 +69,7 @@ FRAME_S = 1152 / 48000
 CHUNK_FRAMES = 20
 CHUNK = FRAME * CHUNK_FRAMES  # 11520 Byte
 CHUNK_S = FRAME_S * CHUNK_FRAMES  # 0,48 s
+NEWS_FADE = 13.5
 BYTES_PER_S = BITRATE * 1000 // 8
 BURST = 5  # Chunks, die ein neuer Hörer sofort bekommt (~2,4 s Puffer)
 METAINT = 16000
@@ -794,7 +795,11 @@ class Station:
                         raise news.NothingNew
                     outgoing = self.playing.genre
                     genre = self.fresh()[0].genre
-                    script = [news.opening(outgoing), *lines, news.signoff(genre)]
+                    # The bulletin starts during the outgoing song, before its last frame.
+                    left = (len(self.playing.data) - self.offset) / BYTES_PER_S
+                    voice_at = time.time() + max(0, left - NEWS_FADE) + news.VOICE_MS / 1000
+                    t.meta["clock"] = news.clock(voice_at)
+                    script = [f"{t.meta['clock']} {news.opening(outgoing)}", *lines, news.signoff(genre)]
                     t.lyrics = "\n\n".join(f"{('Kerstin', 'Thorsten')[i%2]}: {line}" for i, line in enumerate(script))
                     await news.render(script, master, run, [*SSH, WS_SSH], pronunciations)
                     t.data = await encode(master, t.dir / "stream.mp3")
@@ -960,6 +965,14 @@ class Station:
     def advance(self, prefix=b""):
         """Ab dem ersten hörbaren Frame ist der Folgetitel fest auf Sendung."""
         nxt = self.upcoming()
+        # A skip, delayed render or missed crossfade can change the minute.
+        # Discard the whole mix before airing anything or recording stories.
+        if nxt and nxt.bulletin and nxt.meta.get("clock") and (
+                nxt.meta["clock"] != news.clock(time.time() + news.VOICE_MS / 1000)):
+            nxt.remove()
+            self.bulletin = None
+            prefix = b""
+            nxt = self.upcoming()
         self.prefix = prefix
         self.mix = b""
         self.mix_pair = None
@@ -1034,7 +1047,7 @@ class Station:
             return
         self.mix_pair = (p.id, nxt.id)
         self.mix = b""
-        seconds = 1.8 if p.bulletin else 13.5 if nxt.bulletin else 7
+        seconds = 1.8 if p.bulletin else NEWS_FADE if nxt.bulletin else 7
         size = min(int(seconds * BYTES_PER_S), len(nxt.data)//3, left - 2*CHUNK)
         size -= (size - left) % CHUNK
         if size >= CHUNK:

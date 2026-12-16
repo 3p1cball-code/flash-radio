@@ -2,7 +2,7 @@ import asyncio
 import unittest
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from radio import CHUNK, Station, Track, news, choose_genre, DEFAULTS
 
@@ -12,6 +12,30 @@ def song(value, rev=0):
 
 
 class Rotation(unittest.IsolatedAsyncioTestCase):
+    def test_berlin_clock(self):
+        for utc, expected in [
+            ("2026-12-15T23:00", "null Uhr"),
+            ("2026-12-16T00:01", "ein Uhr eins"),
+            ("2026-07-01T19:35", "einundzwanzig Uhr fünfunddreißig"),
+            ("2026-03-29T00:59", "ein Uhr neunundfünfzig"),
+            ("2026-03-29T01:00", "drei Uhr"),
+        ]:
+            stamp = news.datetime.fromisoformat(utc + "+00:00").timestamp()
+            self.assertEqual(news.clock(stamp), f"Es ist {expected}.")
+
+    def test_clock_checked_at_voice_start(self):
+        with patch("radio.time.time", return_value=58):
+            for stamp, valid in [(60, True), (0, False)]:
+                s = Station()
+                s.queue.append(song(1))
+                item = s.bulletin = song(2)
+                item.bulletin = True
+                item.meta["clock"] = news.clock(stamp)
+                s.advance(b"jingle")
+                self.assertEqual(s.playing is item, valid)
+                self.assertEqual(s.prefix, b"jingle" if valid else b"")
+                self.assertEqual(s.songs_since_news, 0 if valid else 3)
+
     async def test_model_and_partial_settings(self):
         s = Station()
         s.writer.models = AsyncMock(return_value={"demo/writer": "Writer"})

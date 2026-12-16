@@ -20,6 +20,24 @@ THEME = os.getenv("RADIO_JINGLE", "disco-short")
 if THEME not in {"orbit", "disco", "disco-short", "ticker", "glow"}:
     raise ValueError("Unbekanntes RADIO_JINGLE")
 BERLIN = ZoneInfo("Europe/Berlin")
+VOICE_MS = 3100 if THEME == "disco-short" else 4000
+
+
+def clock(timestamp):
+    local = datetime.fromtimestamp(timestamp, BERLIN)
+    small = ("null eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn "
+             "vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn").split()
+
+    def number(n):
+        if n < 20:
+            return small[n]
+        tens, unit = divmod(n, 10)
+        end = ("zwanzig", "dreißig", "vierzig", "fünfzig")[tens - 2]
+        return (("ein" if unit == 1 else small[unit]) + "und" if unit else "") + end
+
+    hour = "ein" if local.hour == 1 else number(local.hour)
+    minute = " " + number(local.minute) if local.minute else ""
+    return f"Es ist {hour} Uhr{minute}."
 FEEDS = {
     "Berlin": "inland/regional/berlin",
     "Deutschland": "inland",
@@ -237,7 +255,7 @@ async def render(lines, master, run, ssh, extra=None):
     if rc or not 20 < len(pcm) / 44100 < 105:
         raise RuntimeError(f"Piper: {len(pcm)/44100:.1f} s, {err[-200:]}")
     # Der Hook setzt nach dem 1,4-s-Riser ein. Kurz vor dem ersten Wort um 14 dB absenken.
-    voice_ms = 3100 if THEME == "disco-short" else 4000
+    voice_ms = VOICE_MS
     filters = (f"[0:a]volume='1-0.8*clip((t-{voice_ms/1000-.55})/0.5,0,1)':eval=frame[hook];"
                "[1:a]aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-2:LRA=6,"
                f"aresample=48000,adelay={voice_ms}:all=1[voices];"
