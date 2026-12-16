@@ -145,8 +145,6 @@
     </div>
     <label for="genre">Genre</label>
     <select id="genre"></select>
-    <label for="model">Textmodell · OpenCode</label>
-    <select id="model"></select>
     <label for="variance">Varianz <output id="amount" for="variance"></output></label>
     <input id="variance" type="range" min="0" max="100" step="1" value="35">
     <div class="scale"><span>Vorgabe</span><span>Genre-Mix</span></div>
@@ -175,6 +173,18 @@
     </select>
     <label for="extra">Eigener Prompt (optional)</label>
     <textarea id="extra" maxlength="600" placeholder="z. B. „warme weibliche Stimme, Text über Regen in Moabit, viel Rhodes“"></textarea>
+    <details class="advanced" id="advanced">
+      <summary>Erweitert</summary>
+      <label for="model">Textmodell · OpenCode</label>
+      <select id="model"></select>
+      <label for="tts">Sprachmodell · Nachrichten</label>
+      <select id="tts">
+        <option value="piper">Piper · Workstation CPU</option>
+        <option value="fish">Fish S2 Pro · Workstation GPU</option>
+        <option value="pocket">Pocket TTS · Sender-CPU</option>
+      </select>
+      <div class="hint">Fish S2 Pro tauscht vor jeder Nachrichtensendung ACE Music aus dem Grafikspeicher. Die Musikproduktion pausiert so lange.</div>
+    </details>
     <div class="row">
       <button class="b primary" id="apply">Programm übernehmen <span>→</span></button>
       <span class="hint" id="dirty"></span>
@@ -257,7 +267,7 @@ function showErr(msg) { $("err").textContent = tr(msg) || ""; $("err").classList
 function formValues() {
   return {
     genre: $("genre").value, vocals: $("vocals").value,
-    model: $("model").value, variance: +$("variance").value,
+    model: $("model").value, tts: $("tts").value, variance: +$("variance").value,
     bpm: $("bpmAuto").checked ? null : +$("bpmN").value,
     length: $("length").value ? +$("length").value : null,
     extra: $("extra").value.trim(),
@@ -267,6 +277,7 @@ function fillForm(s) {
   $("genre").value = s.genre; $("vocals").value = s.vocals;
   if (![...$("model").options].some(o=>o.value===s.model)) $("model").add(new Option(s.model,s.model));
   $("model").value = s.model;
+  $("tts").value = s.tts || "piper";
   $("variance").value = s.variance;
   $("bpmAuto").checked = !s.bpm;
   if (s.bpm) $("bpmR").value = $("bpmN").value = s.bpm;
@@ -282,7 +293,7 @@ function markDirty() {
   document.querySelectorAll("[data-genre]").forEach(b => b.setAttribute("aria-pressed", b.dataset.genre === $("genre").value));
   if (!S) return;
   const a = formValues(), b = S.settings;
-  const dirty = a.model !== b.model || a.variance !== b.variance || a.genre !== b.genre || a.vocals !== b.vocals || (a.bpm || null) !== (b.bpm || null)
+  const dirty = a.model !== b.model || a.tts !== (b.tts || "piper") || a.variance !== b.variance || a.genre !== b.genre || a.vocals !== b.vocals || (a.bpm || null) !== (b.bpm || null)
     || (a.length || null) !== (b.length || null) || a.extra !== (b.extra || "");
   $("dirty").textContent = dirty ? tr("Änderungen noch nicht aktiv") : "";
 }
@@ -300,7 +311,7 @@ $("bpmAuto").onchange = () => {
 };
 $("bpmR").oninput = () => { $("bpmN").value = $("bpmR").value; markDirty(); };
 $("bpmN").oninput = () => { $("bpmR").value = $("bpmN").value; markDirty(); };
-for (const id of ["genre", "model", "variance", "vocals", "length", "extra"]) $(id).addEventListener("input", markDirty);
+for (const id of ["genre", "model", "tts", "variance", "vocals", "length", "extra"]) $(id).addEventListener("input", markDirty);
 $("apply").onclick = async () => {
   try { const s = await api("/api/settings", formValues()); render(s); fillForm(s.settings); showErr(""); }
   catch (e) { showErr(e.message); }

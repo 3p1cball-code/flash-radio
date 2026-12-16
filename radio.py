@@ -55,6 +55,9 @@ NEED_VRAM_MB = int(env("NEED_VRAM_MB", "8800"))
 OC_URL = env("OPENCODE_URL", "http://127.0.0.1:4095")
 OC_PASSWORD = env("OPENCODE_PASSWORD", "")
 DEFAULT_MODEL = env("RADIO_MODEL", "deepseek/deepseek-flash")
+DEFAULT_TTS = env("RADIO_TTS", "piper")
+FISH_UNIT = env("FISH_UNIT", "audiocpp-fish.service")  # user unit on the workstation, loads lazily
+FISH_VRAM_MB = int(env("FISH_VRAM_MB", "7600"))
 
 SSH = [
     "ssh", "-F", str(HOME / ".ssh/config"),
@@ -169,6 +172,7 @@ class Ace:
         self.base = self.direct or f"http://127.0.0.1:{ACE_LOCAL_PORT}"
         self.tunnel = None
         self.started_by_us = False
+        self.released = False  # we just freed the GPU ourselves (Fish swap): skip the second look
         self.http: aiohttp.ClientSession | None = None
 
     async def open(self):
@@ -272,12 +276,13 @@ class Ace:
             info = None
         if info is None:
             free, hogs = await self.gpu()
-            if free >= NEED_VRAM_MB:
+            if free >= NEED_VRAM_MB and not self.released:
                 # zweiter Blick: Skripte mit mehreren GPU-Läufen (z. B. VSR-Clips) geben den Speicher
                 # zwischen zwei Läufen nur für Sekunden frei
                 report("Grafikkarte scheint frei, prüfe in 15 s noch einmal …")
                 await asyncio.sleep(15)
                 free, hogs = await self.gpu()
+            self.released = False
             if free < NEED_VRAM_MB:
                 raise Busy(
                     f"Grafikkarte der Workstation belegt: {free / 1024:.1f} GB frei, ACE Music braucht "
@@ -504,7 +509,7 @@ SPECIAL = [
 ]
 
 DEFAULTS = {"genre": "Melodic House", "vocals": "auto", "bpm": None, "length": None, "extra": "",
-            "model": DEFAULT_MODEL, "variance": 35}
+            "model": DEFAULT_MODEL, "variance": 35, "tts": DEFAULT_TTS}
 
 
 def choose_genre(settings, recent):
@@ -663,6 +668,8 @@ class Station:
         self.mix = b""
         self.prefix = b""
         self.announced = None
+        # ACE Music and Fish S2 Pro do not fit into 12 GB together.
+        self.gpu_lock = asyncio.Lock()
 
     # ---- Lebenszyklus
 
@@ -754,6 +761,12 @@ class Station:
         length = new.get("length")
         s["length"] = max(30, min(600, int(length))) if length not in (None, "", 0, "0") else None
         s["extra"] = str(new.get("extra", ""))[:600].strip()
+        if new.get("tts") in news.ENGINES:
+            s["tts"] = new["tts"]
+        if s["tts"] != self.settings["tts"]:
+            # A new voice only affects the next bulletin; queued music stays.
+            self.settings = dict(self.settings, tts=s["tts"])
+            await self.cancel_news()
         if s != self.settings:
             self.settings = s
             self.rev += 1
@@ -780,39 +793,73 @@ class Station:
                 and (not self.news_task or self.news_task.done())):
             self.news_task = asyncio.create_task(self.make_news())
 
+    async def fish_start(self):
+        """Swap ACE Music out of VRAM. Caller holds gpu_lock, so no song is being produced."""
+        self.news_status = "Grafikkarte wird für Fish S2 Pro freigemacht …"
+        await self.ace.shutdown(force=True)
+        free, hogs = await self.ace.gpu()
+        if free < FISH_VRAM_MB:
+            raise Busy(f"Fish S2 Pro: nur {free / 1024:.1f} GB frei" + (f" ({hogs})" if hogs else ""))
+        rc, _, err = await ssh(f"systemctl --user start {FISH_UNIT}", timeout=30)
+        if rc:
+            raise RuntimeError("Fish S2 Pro: " + last_line(err))
+
+    async def fish_stop(self):
+        # audio.cpp loads lazily, so a restart releases the VRAM for ACE Music.
+        rc, _, err = await ssh(f"systemctl --user restart {FISH_UNIT}", timeout=60)
+        if rc:
+            log.warning("Fish S2 Pro gibt den Grafikspeicher nicht frei: %s", last_line(err))
+        else:
+            self.ace.released = True
+        self.kick.set()
+
     async def make_news(self):
+        engine = self.settings["tts"]
         t = Track({}, self.rev, bulletin=True, title="Flash Nachrichten", genre="Berlin · Deutschland · Welt",
-                  instrumental=False, caption="Kerstin & Thorsten · tagesschau.de / rbb · Wetter: Open-Meteo")
+                  instrumental=False,
+                  caption=f"Kerstin & Thorsten · {news.ENGINES[engine].split(' · ')[0]} · tagesschau.de / rbb · Wetter: Open-Meteo")
+        fish = engine == "fish"
+        swapped = False
         try:
-            async with asyncio.timeout(175):
-                self.news_status = "Nachrichten und Wetter werden zusammengestellt …"
-                lines, t.meta["stories"], pronunciations = await news.script(self.writer, self.history, self.settings["model"])
-                self.news_status = "Kerstin und Thorsten sprechen die Nachrichten ein …"
-                t.dir.mkdir(parents=True, exist_ok=True)
-                master = t.dir / "master.flac"
-                while True:
-                    if not self.fresh() or not self.playing:
-                        raise news.NothingNew
-                    outgoing = self.playing.genre
-                    genre = self.fresh()[0].genre
-                    # The bulletin starts during the outgoing song, before its last frame.
-                    left = (len(self.playing.data) - self.offset) / BYTES_PER_S
-                    voice_at = time.time() + max(0, left - NEWS_FADE) + news.VOICE_MS / 1000
-                    t.meta["clock"] = news.clock(voice_at)
-                    script = [f"{t.meta['clock']} {news.opening(outgoing)}", *lines, news.signoff(genre)]
-                    t.lyrics = "\n\n".join(f"{('Kerstin', 'Thorsten')[i%2]}: {line}" for i, line in enumerate(script))
-                    await news.render(script, master, run, [*SSH, WS_SSH], pronunciations)
-                    t.data = await encode(master, t.dir / "stream.mp3")
-                    t.duration = len(t.data) / BYTES_PER_S
-                    await tag(t, master)
-                    if (self.fresh() and self.fresh()[0].genre == genre
-                            and self.playing and self.playing.genre == outgoing):
-                        break
-                master.unlink()
-                t.status = "bereit"
-                self.bulletin = t
-                self.news_status = ""
-                log.info("Nachrichten: %.1f s in %.1f s produziert", t.duration, time.time()-t.created)
+            # The lock is taken while the producer is idle (two songs ready) and keeps it from
+            # starting ACE Music again until Fish has finished and released the VRAM.
+            async with (self.gpu_lock if fish else contextlib.nullcontext()), asyncio.timeout(420 if fish else 175):
+                try:
+                    self.news_status = "Nachrichten und Wetter werden zusammengestellt …"
+                    lines, t.meta["stories"], pronunciations = await news.script(self.writer, self.history, self.settings["model"])
+                    if fish:
+                        swapped = True
+                        await self.fish_start()
+                    self.news_status = "Kerstin und Thorsten sprechen die Nachrichten ein …"
+                    t.dir.mkdir(parents=True, exist_ok=True)
+                    master = t.dir / "master.flac"
+                    while True:
+                        if not self.fresh() or not self.playing:
+                            raise news.NothingNew
+                        current, outgoing = self.playing, self.playing.genre
+                        genre = self.fresh()[0].genre
+                        # The bulletin starts during the outgoing song, before its last frame.
+                        left = (len(self.playing.data) - self.offset) / BYTES_PER_S
+                        voice_at = time.time() + max(0, left - NEWS_FADE) + news.VOICE_MS / 1000
+                        t.meta["clock"] = news.clock(voice_at)
+                        script = [f"{t.meta['clock']} {news.opening(outgoing)}", *lines, news.signoff(genre)]
+                        t.lyrics = "\n\n".join(f"{('Kerstin', 'Thorsten')[i%2]}: {line}" for i, line in enumerate(script))
+                        await news.render(script, master, run, [*SSH, WS_SSH], pronunciations, engine)
+                        t.data = await encode(master, t.dir / "stream.mp3")
+                        t.duration = len(t.data) / BYTES_PER_S
+                        await tag(t, master)
+                        # A slow render can outlast the song: then clock and genres are stale.
+                        if self.fresh() and self.fresh()[0].genre == genre and self.playing is current:
+                            break
+                    master.unlink()
+                    t.status = "bereit"
+                    self.bulletin = t
+                    self.news_status = ""
+                    log.info("Nachrichten (%s): %.1f s in %.1f s produziert", engine, t.duration, time.time()-t.created)
+                finally:
+                    if swapped:
+                        # Release the VRAM before the producer may restart ACE Music.
+                        await asyncio.shield(self.fish_stop())
         except news.NothingNew:
             self.news_status = "Keine neuen Meldungen · nächster Abgleich in fünf Minuten"
             self.news_retry = time.monotonic() + 300
@@ -833,10 +880,15 @@ class Station:
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(self.kick.wait(), 2)
                 continue
-            t = Track(dict(self.settings), self.rev)
-            self.queue.append(t)
-            self.prod_task = asyncio.create_task(self.produce(t))
-            await asyncio.wait({self.prod_task})
+            if self.gpu_lock.locked():
+                self.report("Fish S2 Pro spricht die Nachrichten, ACE Music pausiert …")
+            async with self.gpu_lock:
+                if not self.on or len(self.fresh()) >= AHEAD:
+                    continue
+                t = Track(dict(self.settings), self.rev)
+                self.queue.append(t)
+                self.prod_task = asyncio.create_task(self.produce(t))
+                await asyncio.wait({self.prod_task})
             if self.prod_task.cancelled():
                 continue
             exc = self.prod_task.exception()
@@ -1113,6 +1165,7 @@ class Station:
             "ace": "läuft" if self.ace.started_by_us else "",
             "listeners": len(self.listeners),
             "settings": self.settings,
+            "voices": news.ENGINES,
             "rev": self.rev,
             "current": cur,
             "news": self.news_status,

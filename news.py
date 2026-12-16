@@ -1,12 +1,16 @@
 """Quellen und Produktion einer Flash-Radio-Ausgabe."""
 import asyncio
+import contextlib
 import html
 import json
 import logging
+import io
 import os
+import pwd
 import re
 import shlex
 import time
+import wave
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from email.utils import parsedate_to_datetime
@@ -20,6 +24,15 @@ THEME = os.getenv("RADIO_JINGLE", "disco-short")
 if THEME not in {"orbit", "disco", "disco-short", "ticker", "glow"}:
     raise ValueError("Unbekanntes RADIO_JINGLE")
 BERLIN = ZoneInfo("Europe/Berlin")
+HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
+# Speech engines: Piper on the workstation CPU, Fish S2 Pro on the workstation GPU
+# (audio.cpp server, shares VRAM with ACE Music) and Pocket TTS on the station host CPU.
+ENGINES = {"piper": "Piper · Workstation CPU", "fish": "Fish S2 Pro · Workstation GPU",
+           "pocket": "Pocket TTS · Sender-CPU"}
+FISH_URL = os.getenv("FISH_URL", "http://127.0.0.1:8090")
+FISH_VOICES = os.getenv("FISH_VOICES", "flash-kerstin,demo-thorsten").split(",")
+POCKET_PYTHON = os.getenv("POCKET_PYTHON", str(HOME / ".local/opt/pocket-tts/bin/python"))
+POCKET_VOICES = os.getenv("POCKET_VOICES", "anna,juergen").split(",")
 VOICE_MS = 3100 if THEME == "disco-short" else 4000
 
 
@@ -227,8 +240,12 @@ PHONETICS = {
 }
 
 
-def spoken(lines, extra):
-    # Nur die Eingabe für Piper verändern, niemals Manuskript oder Meldungsverlauf.
+def spoken(lines, extra, engine="piper"):
+    # Only the TTS input changes, never the transcript or the story history.
+    if engine == "fish":
+        # Fish reads English words correctly. Inline tags steer the delivery and are not spoken.
+        return [("[upbeat] " if i in (0, len(lines)-1) else "[professional broadcast tone] ") + line
+                for i, line in enumerate(lines)]
     words = {}
     if isinstance(extra, dict):
         for key, value in extra.items():
@@ -248,13 +265,46 @@ def spoken(lines, extra):
             for i, line in enumerate(lines)]
 
 
-async def render(lines, master, run, ssh, extra=None):
-    code = shlex.quote((HERE / "speak.py").read_text())
-    rc, pcm, err = await run(*ssh, f"cd ~/.local/share/flash-news && env/bin/python -c {code}",
-                             stdin=json.dumps(spoken(lines, extra)).encode(),
-                             timeout=110, binary=True)
-    if rc or not 20 < len(pcm) / 44100 < 105:
-        raise RuntimeError(f"Piper: {len(pcm)/44100:.1f} s, {err[-200:]}")
+def wav(pcm, rate):
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+async def voices(lines, run, ssh, extra, engine):
+    """Speech for all lines as one mono WAV, Kerstin and Thorsten alternating."""
+    text = spoken(lines, extra, engine)
+    if engine == "piper":
+        code = shlex.quote((HERE / "speak.py").read_text())
+        rc, out, err = await run(*ssh, f"cd ~/.local/share/flash-news && env/bin/python -c {code}",
+                                 stdin=json.dumps(text).encode(), timeout=110, binary=True)
+        out = wav(out, 22050) if not rc else out
+    else:
+        names = FISH_VOICES if engine == "fish" else POCKET_VOICES
+        job = {"url": FISH_URL, "items": [{"text": line, "voice": names[i % 2], "seed": 4200 + i}
+                                          for i, line in enumerate(text)]}
+        script = HERE / f"speak_{engine}.py"
+        if engine == "fish":
+            cmd = [*ssh, f"python3 -c {shlex.quote(script.read_text())}"]
+        else:
+            cmd = ["nice", "-n", "10", POCKET_PYTHON, "-I", str(script)]
+        rc, out, err = await run(*cmd, stdin=json.dumps(job).encode(), timeout=300, binary=True)
+    seconds = 0
+    if not rc:
+        with contextlib.suppress(wave.Error, EOFError):
+            with wave.open(io.BytesIO(out)) as w:
+                seconds = w.getnframes() / w.getframerate()
+    if rc or not 20 < seconds < 130:
+        raise RuntimeError(f"{ENGINES[engine]}: {seconds:.1f} s, {err[-300:]}")
+    return out
+
+
+async def render(lines, master, run, ssh, extra=None, engine="piper"):
+    speech = await voices(lines, run, ssh, extra, engine)
     # Der Hook setzt nach dem 1,4-s-Riser ein. Kurz vor dem ersten Wort um 14 dB absenken.
     voice_ms = VOICE_MS
     filters = (f"[0:a]volume='1-0.8*clip((t-{voice_ms/1000-.55})/0.5,0,1)':eval=frame[hook];"
@@ -264,8 +314,8 @@ async def render(lines, master, run, ssh, extra=None):
                "[body][2:a]concat=n=2:v=0:a=1")
     rc, _, err = await run(
         "ffmpeg", "-v", "error", "-y", "-i", str(HERE / "hooks" / f"{THEME}-in.wav"),
-        "-f", "s16le", "-ar", "22050", "-ac", "1", "-i", "pipe:0", "-i", str(HERE / "hooks" / f"{THEME}-out.wav"),
+        "-i", "pipe:0", "-i", str(HERE / "hooks" / f"{THEME}-out.wav"),
         "-filter_complex", filters, "-ac", "2", str(master),
-        stdin=pcm)
+        stdin=speech)
     if rc:
         raise RuntimeError(err[-300:])

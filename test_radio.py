@@ -46,6 +46,47 @@ class Rotation(unittest.IsolatedAsyncioTestCase):
             await s.apply({"model":"arbitrary/user-input"})
         self.assertEqual(s.settings["model"], "demo/writer")
 
+    async def test_voice_change_keeps_music(self):
+        s = Station()
+        s.queue.append(song(1))
+        s.cancel_news = AsyncMock()
+        await s.apply({"tts": "fish"})
+        await s.apply({"tts": "unknown"})
+        self.assertEqual((s.settings["tts"], s.rev, len(s.queue)), ("fish", 0, 1))
+        s.cancel_news.assert_awaited_once()
+
+    def test_fish_keeps_english_and_gets_tags(self):
+        lines = [news.opening("Melodic House"), "Neues aus Washington.", news.signoff("Funk")]
+        spoken = news.spoken(lines, {"Washington": "Woschington"}, "fish")
+        self.assertTrue(spoken[0].startswith("[upbeat] ") and "Flash News" in spoken[0])
+        self.assertEqual(spoken[1], "[professional broadcast tone] Neues aus Washington.")
+
+    async def test_music_waits_for_fish(self):
+        s = Station()
+        s.on = True
+        s.produce = AsyncMock()
+        await s.gpu_lock.acquire()
+        task = asyncio.create_task(s.producer())
+        await asyncio.sleep(0.05)
+        s.produce.assert_not_awaited()
+        s.gpu_lock.release()
+        await asyncio.sleep(0.05)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        s.produce.assert_awaited()
+
+    async def test_fish_releases_vram_before_unlocking(self):
+        s = Station()
+        s.settings["tts"] = "fish"
+        held = []
+        s.fish_start = AsyncMock()
+        s.fish_stop = AsyncMock(side_effect=lambda: held.append(s.gpu_lock.locked()))
+        with patch.object(news, "script", AsyncMock(return_value=(["x"], [], {}))):
+            await s.make_news()  # no song playing: nothing to announce
+        s.fish_start.assert_awaited_once()
+        self.assertEqual(held, [True])
+        self.assertFalse(s.gpu_lock.locked())
+
     def test_variation_limits(self):
         recent = {"Disco", "Tech House", "Ambient"}
         self.assertEqual(choose_genre(dict(DEFAULTS, variance=0), recent)["name"], DEFAULTS["genre"])

@@ -39,7 +39,14 @@ const english = new Map(Object.entries({
   "Titel wird geschrieben …":"Writing title …", "Die Produktion startet …":"Production is starting …",
   "Hier erscheinen die nächsten Titel, sobald du startest.":"Your queue will appear here when you start playback.",
   "LÄUFT":"LIVE", "Noch nichts gesendet.":"No tracks played yet.", "Dienst nicht erreichbar":"Service unavailable",
-  "Das nächste Lied ist noch nicht fertig.":"The next track is not ready yet."
+  "Das nächste Lied ist noch nicht fertig.":"The next track is not ready yet.",
+  "Erweitert":"Advanced", "Sprachmodell · Nachrichten":"Speech model · news",
+  "Piper · Workstation CPU":"Piper · workstation CPU", "Fish S2 Pro · Workstation GPU":"Fish S2 Pro · workstation GPU",
+  "Pocket TTS · Sender-CPU":"Pocket TTS · station CPU",
+  "Fish S2 Pro tauscht vor jeder Nachrichtensendung ACE Music aus dem Grafikspeicher. Die Musikproduktion pausiert so lange.":
+    "Fish S2 Pro swaps ACE Music out of GPU memory for every bulletin. Music production pauses meanwhile.",
+  "Grafikkarte wird für Fish S2 Pro freigemacht …":"Freeing GPU memory for Fish S2 Pro …",
+  "Fish S2 Pro spricht die Nachrichten, ACE Music pausiert …":"Fish S2 Pro is voicing the news, ACE Music paused …"
 }));
 function tr(text) {
   return document.documentElement.lang === "en" ? english.get(text) ?? text : text;

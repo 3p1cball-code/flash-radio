@@ -166,6 +166,9 @@ class FlashRadio(App):
             self.wm.cfg.save()
         elif key == 'model':
             self.menu(key, 'OpenCode', [(m['id'], m['name']+' / '+m['id'].split('/')[0]) for m in self.models])
+        elif key == 'tts':
+            voices = self.state.get('voices') or {'piper': 'Piper'}
+            self.menu(key, self.tr('Sprachmodell','Speech model'), list(voices.items()))
         elif key == 'genre':
             self.menu(key, 'Genre', [(g, self.genre_label(g)) for g in self.genres])
         elif key == 'vocals':
@@ -208,7 +211,7 @@ class FlashRadio(App):
 
     def on_key(self, ev):
         action = {' ': 'play', 'n': 'skip', 'enter': 'apply', 'left': 'left',
-                  'up':'more', 'down':'less', 'm':'model', 'g':'genre', 'l':'lang',
+                  'up':'more', 'down':'less', 'm':'model', 's':'tts', 'g':'genre', 'l':'lang',
                   'p':'extra', 'v':'vocals', 'b':'bpm', 'd':'length',
                   'right': 'right', '+': '+', '-': '-', '=': '+'}.get(ev.key)
         if not action:
@@ -258,7 +261,9 @@ class FlashRadio(App):
         button(self, cv, w-15, y+4, '>', 'right')
         button(self, cv, w-11, y+4, tr('Setzen','Apply'), 'apply', enabled=bool(self.pending), active=bool(self.pending))
         model = form.get('model','')
-        button(self,cv,2,y+6,fit('LLM   '+model+'  v',w-6),'model',primary='model' in self.pending)
+        button(self,cv,2,y+6,fit('LLM   '+model+'  v',w-26),'model',primary='model' in self.pending)
+        tts = (s.get('voices') or {}).get(form.get('tts','piper'), form.get('tts','piper')).split(' / ')[0].split(' · ')[0]
+        button(self,cv,w-21,y+6,fit('TTS '+tts+' v',18),'tts',primary='tts' in self.pending)
         val = form.get('variance',35)
         cv.put(2,y+8,tr('Varianz','Variation'),th.c('text','win'))
         hbar(cv,13,y+8,w-24,val/100,th,bg='field')
@@ -278,7 +283,7 @@ class FlashRadio(App):
             summary = 'Newsroom: retry scheduled' if s.get('news_retry') else 'Preparing news'
         line = self.error or s.get('error') or tr(s.get('news') or s.get('status') or '...', summary)
         cv.put(2, h-2, fit(line, w-4), th.c('dim', 'win'))
-        cv.put(0, h-1, fit(' Space:Play  G:Genre  M:LLM  L:DE/EN  Enter:OK  +/-:Vol  N:Skip  P:Prompt', w), th.c('text', 'raised'))
+        cv.put(0, h-1, fit(' Space:Play  G:Genre  M:LLM  S:TTS  L:DE/EN  Enter:OK  +/-:Vol  N:Skip  P:Prompt', w), th.c('text', 'raised'))
 
 
 APP = FlashRadio

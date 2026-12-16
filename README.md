@@ -20,7 +20,7 @@ These are short recordings, not a public stream. Click a title to play the MP3 i
 
 1. The first listener starts production. A Linux host asks OpenCode for a title, an English sound description and structured lyrics. Only a stateless generation endpoint is used.
 2. ACE Music V1 Flash renders on a GPU workstation reached over SSH. The host retrieves the FLAC master, prepares a 192 kb/s, 48 kHz MP3 stream and keeps up to two songs ahead. FFmpeg mixes the next intro over the ending of the current track.
-3. When two songs are ready, the newsroom can prepare a German bulletin. Kerstin opens with Berlin local time. If a skip or delay makes the recorded minute wrong, the station plays music instead and prepares a fresh bulletin. News comes from regional, national and world RSS feeds from Tagesschau and an Open-Meteo forecast for Berlin and its surroundings. Two fixed Piper voices run on the workstation CPU. Generated summaries are not editorially verified.
+3. When two songs are ready, the newsroom can prepare a German bulletin. Kerstin opens with Berlin local time. If a skip or delay makes the recorded minute wrong, the station plays music instead and prepares a fresh bulletin. News comes from regional, national and world RSS feeds from Tagesschau and an Open-Meteo forecast for Berlin and its surroundings. Kerstin and Thorsten are voiced by the selected speech engine. Generated summaries are not editorially verified.
 4. The stream ducks the music under a reusable jingle and voice intro. Already aired articles and similar reports are filtered for 24 hours. If there's nothing new, the music continues.
 
 The last five items are available as separate MP3 and FLAC downloads. Download favourites before they leave the list or the service restarts. The audio cache is temporary.
@@ -28,6 +28,10 @@ The last five items are available as separate MP3 and FLAC downloads. Download f
 ### Programming the station
 
 - **Model:** choose a chat model from the connected OpenCode server for songwriting and news. DeepSeek Flash is the default. Listing a model does not guarantee that its provider supports stateless generation or that your account has access.
+- **Advanced:** the language model and the news speech engine sit under *Advanced*:
+  - **Piper** (default) runs on the workstation CPU next to ACE Music.
+  - **Fish S2 Pro** runs on the workstation GPU through an audio.cpp server (OpenAI-style `/v1/audio/speech`). ACE Music and Fish do not fit into 12 GB together, so the station stops ACE Music before the bulletin, lets Fish speak, restarts the Fish service to release its memory and resumes music production. With two songs in reserve this pause is not audible, but the next song starts later. Fish S2 Pro uses the Fish Audio Research License; check it before any commercial use.
+  - **Pocket TTS** runs on the radio host CPU and uses built-in Kyutai voices.
 - **Variation:** 0% stays close to the brief; up to 50% the selected genre stays fixed. Above 50%, the chance of a genre change rises linearly to 100%. Nearby styles give way to a broader mix. Fixed tempo, length and vocal preferences remain separate controls. Shuffle deliberately picks a different genre even at low variation.
 - **Language:** English and German interface labels are local to each player. Lyrics, when requested, can be English or German; the Berlin news segment is German.
 - **Playback:** changing the program leaves the current track playing. Previously generated tracks stay in reserve until a replacement is ready. Skip and station power are shared; playback and volume are local.
@@ -50,6 +54,13 @@ cd ~/.local/share/flash-news
 python3.12 -m venv env
 env/bin/pip install piper-tts==1.9.1
 env/bin/python -m piper.download_voices de_DE-kerstin-medium de_DE-thorsten-high
+```
+
+**Optional speech engines.** Fish needs an audio.cpp server with the Fish S2 Pro model as a systemd user unit on the workstation (`FISH_UNIT`, default `audiocpp-fish.service`, lazy loading) and two reference voices (`FISH_VOICES`). Pocket TTS lives in its own environment on the radio host:
+
+```sh
+uv venv --python 3.12 ~/.local/opt/pocket-tts
+uv pip install --python ~/.local/opt/pocket-tts/bin/python --torch-backend=cpu pocket-tts==4.0.1 tokenizers==0.22.2
 ```
 
 **On the radio host**, configure `Host workstation` in `~/.ssh/config` with the correct user and key. Check that `ssh workstation nvidia-smi` works. Use a trusted network: the station has no login, and listeners can change the program and trigger model usage. OpenCode and the ACE API should stay private.
@@ -75,6 +86,9 @@ Open [the player](http://127.0.0.1:6868/) or [the stream](http://127.0.0.1:6868/
 | `RADIO_MODEL` | `deepseek/deepseek-flash` (provider/model) |
 | `RADIO_AHEAD`, `RADIO_KEEP` | 2 queued songs, 5 recent items |
 | `RADIO_CACHE` | Dedicated disposable directory; **cleared recursively** at startup and shutdown |
+| `RADIO_TTS` | Default speech engine: `piper`, `fish` or `pocket` |
+| `FISH_URL`, `FISH_UNIT`, `FISH_VOICES`, `FISH_VRAM_MB` | `http://127.0.0.1:8090` on the workstation, `audiocpp-fish.service`, `flash-kerstin,demo-thorsten`, `7600` |
+| `POCKET_PYTHON`, `POCKET_VOICES` | `~/.local/opt/pocket-tts/bin/python`, `anna,juergen` |
 | `RADIO_JINGLE` | `disco-short`, `orbit`, `disco`, `ticker` or `glow` |
 | `WS_MAC`, `WS_BROADCAST` | Optional Wake-on-LAN |
 | `ACE_BIN`, `ACE_REMOTE_PORT`, `ACE_LOCAL_PORT` | `~/.local/bin/acemusic`, `23765`, `23799` |

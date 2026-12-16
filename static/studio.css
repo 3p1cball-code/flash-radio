@@ -76,3 +76,5 @@ button.primary{border:0;background:var(--accent);width:100%;justify-content:spac
 }
 @media(max-width:390px){#history,.vol svg{display:none}.deck .row{gap:3px}#lyrBtn{padding:7px}h1{font-size:20px}}
 @media(prefers-reduced-motion:reduce){.eq i{animation:none;height:8px}.bar>div{transition:none}}
+.advanced{margin-top:14px;border-top:1px solid var(--line);padding-top:2px}
+.advanced[open]{padding-bottom:4px}
