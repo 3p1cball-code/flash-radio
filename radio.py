@@ -813,43 +813,64 @@ class Station:
             self.ace.released = True
         self.kick.set()
 
+    def show(self, current, upcoming):
+        """What the hosts know about the music: songs since the last bulletin and the next one."""
+        def card(x):
+            words = [line for line in x.lyrics.splitlines() if line.strip() and not line.lstrip().startswith("[")]
+            return {"titel": x.title, "genre": news.genre_name(x.genre), "beschreibung": x.caption[:360],
+                    "gesang": "instrumental" if x.instrumental else f"Gesang ({x.meta.get('language') or 'mit Text'})",
+                    "textauszug": " / ".join(words[:3])[:200], "bpm": x.meta.get("bpm")}
+        played = []
+        for x in self.played:
+            if x.bulletin or len(played) == 3:
+                break
+            played.append(card(x))
+        if current not in self.played:
+            played.insert(0, card(current))
+        return {"played": played, "next": card(upcoming)}
+
     async def make_news(self):
         engine = self.settings["tts"]
         t = Track({}, self.rev, bulletin=True, title="Flash Nachrichten", genre="Berlin · Deutschland · Welt",
                   instrumental=False,
-                  caption=f"Kerstin & Thorsten · {news.ENGINES[engine].split(' · ')[0]} · tagesschau.de / rbb · Wetter: Open-Meteo")
+                  caption=f"Kerstin & Thorsten · {news.ENGINES[engine].split(' · ')[0]} · tagesschau.de / rbb · t3n · Wetter: Open-Meteo")
         fish = engine == "fish"
         swapped = False
         try:
             # The lock is taken while the producer is idle (two songs ready) and keeps it from
             # starting ACE Music again until Fish has finished and released the VRAM.
-            async with (self.gpu_lock if fish else contextlib.nullcontext()), asyncio.timeout(420 if fish else 175):
+            async with (self.gpu_lock if fish else contextlib.nullcontext()), asyncio.timeout(540 if fish else 300):
                 try:
-                    self.news_status = "Nachrichten und Wetter werden zusammengestellt …"
-                    lines, t.meta["stories"], pronunciations = await news.script(self.writer, self.history, self.settings["model"])
-                    if fish:
-                        swapped = True
-                        await self.fish_start()
-                    self.news_status = "Kerstin und Thorsten sprechen die Nachrichten ein …"
                     t.dir.mkdir(parents=True, exist_ok=True)
                     master = t.dir / "master.flac"
                     while True:
                         if not self.fresh() or not self.playing:
                             raise news.NothingNew
-                        current, outgoing = self.playing, self.playing.genre
-                        genre = self.fresh()[0].genre
+                        current, upcoming = self.playing, self.fresh()[0]
+                        self.news_status = "Nachrichten und Wetter werden zusammengestellt …"
+                        turns, t.meta["stories"], pronunciations = await news.script(
+                            self.writer, self.history, self.settings["model"], self.show(current, upcoming))
+                        if self.playing is not current or not self.fresh() or self.fresh()[0] is not upcoming:
+                            continue  # the song changed while the hosts were writing
+                        if fish and not swapped:
+                            swapped = True
+                            await self.fish_start()
+                        self.news_status = "Kerstin und Thorsten sprechen die Nachrichten ein …"
                         # The bulletin starts during the outgoing song, before its last frame.
-                        left = (len(self.playing.data) - self.offset) / BYTES_PER_S
+                        left = (len(current.data) - self.offset) / BYTES_PER_S
                         voice_at = time.time() + max(0, left - NEWS_FADE) + news.VOICE_MS / 1000
                         t.meta["clock"] = news.clock(voice_at)
-                        script = [f"{t.meta['clock']} {news.opening(outgoing)}", *lines, news.signoff(genre)]
-                        t.lyrics = "\n\n".join(f"{('Kerstin', 'Thorsten')[i%2]}: {line}" for i, line in enumerate(script))
+                        outro = news.signoff(upcoming.genre, news.introduced(turns, upcoming.title))
+                        script = [dict(who=0, text=f"{t.meta['clock']} {news.opening(current.genre)}", kind="station", sound=None),
+                                  *turns, dict(who=1 - turns[-1]["who"], text=outro, kind="station", sound=None)]
+                        t.lyrics = "\n\n".join(f"{news.SPEAKERS[x['who']]}: {x['text']}" + (f" [{x['sound']}]" if x["sound"] else "")
+                                                for x in script)
                         await news.render(script, master, run, [*SSH, WS_SSH], pronunciations, engine)
                         t.data = await encode(master, t.dir / "stream.mp3")
                         t.duration = len(t.data) / BYTES_PER_S
                         await tag(t, master)
-                        # A slow render can outlast the song: then clock and genres are stale.
-                        if self.fresh() and self.fresh()[0].genre == genre and self.playing is current:
+                        # Titles are named on air: a slow render that outlasts the song must start over.
+                        if self.fresh() and self.fresh()[0] is upcoming and self.playing is current:
                             break
                     master.unlink()
                     t.status = "bereit"

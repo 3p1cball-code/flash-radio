@@ -88,11 +88,28 @@ class Rotation(unittest.IsolatedAsyncioTestCase):
         held = []
         s.fish_start = AsyncMock()
         s.fish_stop = AsyncMock(side_effect=lambda: held.append(s.gpu_lock.locked()))
-        with patch.object(news, "script", AsyncMock(return_value=(["x"], [], {}))):
-            await s.make_news()  # no song playing: nothing to announce
+        s.playing = song(1)
+        s.queue.append(song(2))
+        turn = dict(who=1, text="x", kind="chat", sound=None)
+        with patch.object(news, "script", AsyncMock(return_value=([turn], [], {}))), \
+                patch.object(news, "render", AsyncMock(side_effect=RuntimeError("stop"))):
+            await s.make_news()
         s.fish_start.assert_awaited_once()
         self.assertEqual(held, [True])
         self.assertFalse(s.gpu_lock.locked())
+
+    def test_show_turns_and_sounds(self):
+        turns = [dict(who=1, text="Gleich kommt Lumen Cadence mit Synth Bass!", kind="chat", sound="airhorn")]
+        self.assertTrue(news.introduced(turns, "Lumen Cadence"))
+        self.assertFalse(news.introduced(turns, "Velvet Hour Signal"))
+        self.assertEqual(news.signoff("Melodic House", True), "Viel Spaß hier auf Flash Radio! Hundert Prozent AI-Slop. Mit Liebe angerichtet.")
+        spoken = news.spoken(["Über Funk.", "Mit Funk und Synth!"], {}, "piper", ["news", "chat"])
+        self.assertEqual(spoken, ["Über Funk.", "Mit Fank und Sinnth!"])
+        for name in news.SOUNDS:
+            self.assertTrue((news.HERE / "hooks" / "sfx" / f"{name}.wav").exists(), name)
+        pcm = b"\1\0" * 4
+        data = news.struct.pack("<II", 24000, len(pcm)) + pcm
+        self.assertEqual(news.frames(data * 2), [(24000, pcm)] * 2)
 
     def test_variation_limits(self):
         recent = {"Disco", "Tech House", "Ambient"}

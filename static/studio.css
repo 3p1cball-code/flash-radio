@@ -78,3 +78,6 @@ button.primary{border:0;background:var(--accent);width:100%;justify-content:spac
 @media(prefers-reduced-motion:reduce){.eq i{animation:none;height:8px}.bar>div{transition:none}}
 .advanced{margin-top:14px;border-top:1px solid var(--line);padding-top:2px}
 .advanced[open]{padding-bottom:4px}
+.b.primary.pending{animation:pending 1.3s ease-in-out infinite}
+@keyframes pending{50%{box-shadow:0 0 0 7px rgba(255,120,73,.28)}}
+#dirty{color:var(--accent);font-weight:600}

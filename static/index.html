@@ -295,7 +295,8 @@ function markDirty() {
   const a = formValues(), b = S.settings;
   const dirty = a.model !== b.model || a.tts !== (b.tts || "piper") || a.variance !== b.variance || a.genre !== b.genre || a.vocals !== b.vocals || (a.bpm || null) !== (b.bpm || null)
     || (a.length || null) !== (b.length || null) || a.extra !== (b.extra || "");
-  $("dirty").textContent = dirty ? tr("Änderungen noch nicht aktiv") : "";
+  $("dirty").textContent = dirty ? `${tr("Noch nicht übernommen · auf Sendung:")} ${tr(b.genre)}` : "";
+  $("apply").classList.toggle("pending", dirty);
 }
 for (const b of document.querySelectorAll("[data-genre]")) b.onclick = () => {
   $("genre").value = b.dataset.genre;

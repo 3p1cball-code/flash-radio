@@ -17,6 +17,7 @@ const english = new Map(Object.entries({
   "Zuletzt gespielt":"Recently played", "Downloads bleiben bis zum Verlassen der Liste oder zum Dienstneustart verfügbar.":
     "Downloads expire when tracks leave the list or the service restarts.",
   "Stream für VLC, Handy & Co.:":"Stream for VLC, mobile and more:", "Änderungen noch nicht aktiv":"Changes not applied",
+  "Noch nicht übernommen · auf Sendung:":"Not applied yet · on air:",
   "Zufall":"Shuffle", "Frei (nur eigener Prompt)":"Custom prompt only", "Frei":"Custom",
   "Spezial":"Special", "Klassik & Film":"Classical & Film", "Jazz, Folk & Welt":"Jazz, Folk & World",
   "STARTET":"STARTING", "Jetzt läuft":"Now playing", "Im Studio":"In the studio", "Live aus Berlin":"Live from Berlin",
